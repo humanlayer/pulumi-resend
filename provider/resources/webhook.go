@@ -45,13 +45,19 @@ type WebhookArgs struct {
 
 type WebhookState struct {
 	WebhookArgs
-	Id        string
-	CreatedAt string `pulumi:"createdAt"`
+	Id            string
+	CreatedAt     string `pulumi:"createdAt"`
+	SigningSecret string `pulumi:"signingSecret" provider:"secret"`
 }
 
 type webhookRequest struct {
 	Endpoint string   `json:"endpoint"`
 	Events   []string `json:"events"`
+}
+
+type webhookCreateResponse struct {
+	Id            string `json:"id"`
+	SigningSecret string `json:"signing_secret"`
 }
 
 type webhookResponse struct {
@@ -77,6 +83,11 @@ func (args *WebhookArgs) Annotate(annotator infer.Annotator) {
 
 func (state *WebhookState) Annotate(annotator infer.Annotator) {
 	annotator.Describe(&state.CreatedAt, "Timestamp when the webhook was created.")
+	annotator.Describe(&state.SigningSecret, "Webhook signing secret returned only when the webhook is created. Used to verify webhook payloads.")
+}
+
+func (*Webhook) WireDependencies(f infer.FieldSelector, args *WebhookArgs, state *WebhookState) {
+	f.OutputField(&state.SigningSecret).AlwaysSecret()
 }
 
 func (w *Webhook) Check(ctx context.Context, req infer.CheckRequest) (infer.CheckResponse[WebhookArgs], error) {
@@ -126,7 +137,7 @@ func (w *Webhook) Create(ctx context.Context, req infer.CreateRequest[WebhookArg
 		return infer.CreateResponse[WebhookState]{}, err
 	}
 
-	var created webhookResponse
+	var created webhookCreateResponse
 	if err := resendClient.Do(ctx, http.MethodPost, "/webhooks", webhookRequest{
 		Endpoint: req.Inputs.Endpoint,
 		Events:   req.Inputs.Events,
@@ -137,9 +148,11 @@ func (w *Webhook) Create(ctx context.Context, req infer.CreateRequest[WebhookArg
 		return infer.CreateResponse[WebhookState]{}, errors.New("create webhook: response did not include id")
 	}
 
-	state := webhookStateFromResponse(req.Inputs, created)
+	signingSecret := created.SigningSecret
+
+	state := webhookStateFromResponse(req.Inputs, webhookResponse{Id: created.Id}, signingSecret)
 	if live, err := w.get(ctx, resendClient, created.Id); err == nil {
-		state = webhookStateFromResponse(req.Inputs, live)
+		state = webhookStateFromResponse(req.Inputs, live, signingSecret)
 	}
 
 	return infer.CreateResponse[WebhookState]{
@@ -168,7 +181,7 @@ func (w *Webhook) Read(ctx context.Context, req infer.ReadRequest[WebhookArgs, W
 	}
 
 	inputs := normalizeWebhookInputs(req.Inputs, req.State, live)
-	state := webhookStateFromResponse(inputs, live)
+	state := webhookStateFromResponse(inputs, live, req.State.SigningSecret)
 	return infer.ReadResponse[WebhookArgs, WebhookState]{
 		ID:     live.Id,
 		Inputs: inputs,
@@ -202,7 +215,7 @@ func (w *Webhook) Update(ctx context.Context, req infer.UpdateRequest[WebhookArg
 	}
 
 	return infer.UpdateResponse[WebhookState]{
-		Output: webhookStateFromResponse(req.Inputs, live),
+		Output: webhookStateFromResponse(req.Inputs, live, req.State.SigningSecret),
 	}, nil
 }
 
@@ -255,11 +268,12 @@ func (w *Webhook) get(ctx context.Context, resendClient *client.Client, id strin
 	return response, nil
 }
 
-func webhookStateFromResponse(inputs WebhookArgs, response webhookResponse) WebhookState {
+func webhookStateFromResponse(inputs WebhookArgs, response webhookResponse, signingSecret string) WebhookState {
 	state := WebhookState{
-		WebhookArgs: inputs,
-		Id:          response.Id,
-		CreatedAt:   response.CreatedAt,
+		WebhookArgs:   inputs,
+		Id:            response.Id,
+		CreatedAt:     response.CreatedAt,
+		SigningSecret: signingSecret,
 	}
 	if response.Endpoint != "" {
 		state.Endpoint = response.Endpoint
@@ -272,9 +286,10 @@ func webhookStateFromResponse(inputs WebhookArgs, response webhookResponse) Webh
 
 func previewWebhookUpdate(id string, inputs WebhookArgs, oldState WebhookState) WebhookState {
 	return WebhookState{
-		WebhookArgs: inputs,
-		Id:          id,
-		CreatedAt:   oldState.CreatedAt,
+		WebhookArgs:   inputs,
+		Id:            id,
+		CreatedAt:     oldState.CreatedAt,
+		SigningSecret: oldState.SigningSecret,
 	}
 }
 

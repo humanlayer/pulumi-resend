@@ -46,6 +46,10 @@ export class Webhook extends pulumi.CustomResource {
      * List of event types to subscribe to. Valid events include email.sent, email.delivered, email.bounced, email.complained, email.opened, email.clicked, email.failed, email.delivery_delayed, email.scheduled, email.received, email.suppressed, domain.created, domain.updated, domain.deleted, contact.created, contact.updated, and contact.deleted.
      */
     declare public readonly events: pulumi.Output<string[]>;
+    /**
+     * Webhook signing secret returned only when the webhook is created. Used to verify webhook payloads.
+     */
+    declare public /*out*/ readonly signingSecret: pulumi.Output<string>;
 
     /**
      * Create a Webhook resource with the given unique name, arguments, and options.
@@ -67,12 +71,16 @@ export class Webhook extends pulumi.CustomResource {
             resourceInputs["endpoint"] = args?.endpoint;
             resourceInputs["events"] = args?.events;
             resourceInputs["createdAt"] = undefined /*out*/;
+            resourceInputs["signingSecret"] = undefined /*out*/;
         } else {
             resourceInputs["createdAt"] = undefined /*out*/;
             resourceInputs["endpoint"] = undefined /*out*/;
             resourceInputs["events"] = undefined /*out*/;
+            resourceInputs["signingSecret"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);
+        const secretOpts = { additionalSecretOutputs: ["signingSecret"] };
+        opts = pulumi.mergeOptions(opts, secretOpts);
         super(Webhook.__pulumiType, name, resourceInputs, opts);
     }
 }
