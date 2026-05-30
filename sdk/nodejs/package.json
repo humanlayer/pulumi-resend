@@ -1,6 +1,6 @@
 {
   "name": "@humanlayer/pulumi-resend",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "scripts": {
     "build": "tsc"
   },
@@ -14,7 +14,7 @@
   "pulumi": {
     "resource": true,
     "name": "resend",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "server": "github://api.github.com/humanlayer/pulumi-resend"
   },
   "description": "A Pulumi provider for managing Resend email resources",
