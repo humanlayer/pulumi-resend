@@ -37,20 +37,14 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
 
-      - name: Save committed SDK metadata
-        id: sdk
+      - name: Set SDK version from tag
         run: |
-          echo "VERSION=$(jq -r .version sdk/nodejs/package.json)" >> "$GITHUB_OUTPUT"
-          cp sdk/nodejs/package.json /tmp/package.json.bak
-
-      - name: Verify tag matches SDK version
-        run: |
-          if [ "${{ steps.version.outputs.VERSION }}" != "${{ steps.sdk.outputs.VERSION }}" ]; then
-            echo "Tag version does not match sdk/nodejs/package.json"
-            echo "tag=${{ steps.version.outputs.VERSION }}"
-            echo "sdk=${{ steps.sdk.outputs.VERSION }}"
-            exit 1
-          fi
+          VERSION="${{ steps.version.outputs.VERSION }}"
+          cd sdk/nodejs
+          jq --arg v "$VERSION" '.version = $v | .pulumi.version = $v' package.json > package.json.tmp
+          mv package.json.tmp package.json
+          echo "Set SDK version to $VERSION"
+          cp package.json /tmp/package.json.bak
 
       - name: Build and package provider (all platforms)
         run: |
