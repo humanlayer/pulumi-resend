@@ -1,6 +1,6 @@
 .PHONY: provider schema codegen clean
 
-VERSION ?= 0.2.0
+VERSION ?= 0.0.0-dev
 
 provider:
 	mkdir -p bin
