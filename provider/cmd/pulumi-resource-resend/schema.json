@@ -1,6 +1,8 @@
 {
   "name": "resend",
   "displayName": "Resend",
+  "version": "0.3.2",
+  "pluginDownloadURL": "github://api.github.com/humanlayer/pulumi-resend",
   "namespace": "resend",
   "language": {
     "csharp": {
@@ -12,7 +14,7 @@
       "respectSchemaVersion": true
     },
     "nodejs": {
-      "packageName": "@pulumi/resend",
+      "packageName": "@humanlayer/pulumi-resend",
       "respectSchemaVersion": true
     },
     "python": {

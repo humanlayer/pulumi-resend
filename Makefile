@@ -4,16 +4,16 @@ VERSION ?= 0.0.0-dev
 
 provider:
 	mkdir -p bin
-	go build -o bin/pulumi-resource-resend ./provider/cmd/pulumi-resource-resend
+	go build -ldflags "-X github.com/kylemistele/pulumi-resend/provider.Version=$(VERSION)" -o bin/pulumi-resource-resend ./provider/cmd/pulumi-resource-resend
 
 schema: provider
-	pulumi package get-schema ./bin/pulumi-resource-resend | jq 'del(.version)' > provider/cmd/pulumi-resource-resend/schema.json
+	pulumi package get-schema ./bin/pulumi-resource-resend > provider/cmd/pulumi-resource-resend/schema.json
 
 codegen: schema
 	pulumi package gen-sdk ./bin/pulumi-resource-resend --language nodejs --out sdk
 	@# Patch package.json: merge publish metadata and set version
 	cd sdk/nodejs && \
-		jq -s --arg v "$(VERSION)" '.[0] * .[1] * {"version":$$v} * {"pulumi":(.[0].pulumi * {"server":"github://api.github.com/humanlayer/pulumi-resend"})}' \
+		jq -s --arg v "$(VERSION)" '.[0] * .[1] * {"version":$$v} * {"pulumi":(.[0].pulumi * {"version":$$v,"server":"github://api.github.com/humanlayer/pulumi-resend"})}' \
 		package.json ../package.patch.json > package.json.tmp && mv package.json.tmp package.json
 	@# functions/index.ts is generated empty which breaks TypeScript imports
 	@printf '%s\n' \

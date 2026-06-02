@@ -11,9 +11,10 @@ func Provider() p.Provider {
 	builder := infer.NewProviderBuilder().
 		WithDisplayName("Resend").
 		WithNamespace("resend").
+		WithPluginDownloadURL("github://api.github.com/humanlayer/pulumi-resend").
 		WithLanguageMap(map[string]any{
 			"nodejs": map[string]any{
-				"packageName":          "@pulumi/resend",
+				"packageName":          "@humanlayer/pulumi-resend",
 				"respectSchemaVersion": true,
 			},
 			"go": map[string]any{

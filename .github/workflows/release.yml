@@ -37,15 +37,6 @@ jobs:
         id: version
         run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
 
-      - name: Set SDK version from tag
-        run: |
-          VERSION="${{ steps.version.outputs.VERSION }}"
-          cd sdk/nodejs
-          jq --arg v "$VERSION" '.version = $v | .pulumi.version = $v' package.json > package.json.tmp
-          mv package.json.tmp package.json
-          echo "Set SDK version to $VERSION"
-          cp package.json /tmp/package.json.bak
-
       - name: Build and package provider (all platforms)
         run: |
           VERSION="${{ steps.version.outputs.VERSION }}"
@@ -77,19 +68,10 @@ jobs:
 
       - name: Generate schema
         run: |
-          make provider
-          make schema
+          make schema VERSION="${{ steps.version.outputs.VERSION }}"
 
       - name: Generate TypeScript SDK
-        run: make codegen
-
-      - name: Restore package.json metadata
-        run: |
-          cd sdk/nodejs
-          PULUMI_BLOCK=$(jq '.pulumi' package.json)
-          cp /tmp/package.json.bak package.json
-          jq --argjson pulumi "$PULUMI_BLOCK" '.pulumi = $pulumi' package.json > package.json.tmp
-          mv package.json.tmp package.json
+        run: make codegen VERSION="${{ steps.version.outputs.VERSION }}"
 
       - name: Build TypeScript SDK
         run: cd sdk/nodejs && npm install && npm run build
