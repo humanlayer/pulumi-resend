@@ -12,57 +12,34 @@ import (
 	"github.com/pulumi/pulumi-go-provider/infer"
 )
 
-func TestShouldPublishTemplate(t *testing.T) {
+func TestResolveTemplatePublished(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name     string
-		input    *bool
+		input    bool
+		status   string
 		expected bool
 	}{
-		{name: "nil defaults to true", input: nil, expected: true},
-		{name: "explicit true", input: boolPtr(true), expected: true},
-		{name: "explicit false", input: boolPtr(false), expected: false},
+		{name: "published status wins over false input", input: false, status: "published", expected: true},
+		{name: "draft status wins over true input", input: true, status: "draft", expected: false},
+		{name: "falls back to false input when status empty", input: false, status: "", expected: false},
+		{name: "falls back to true input when status empty", input: true, status: "", expected: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := shouldPublishTemplate(tt.input); got != tt.expected {
-				t.Errorf("shouldPublishTemplate(%v) = %v, want %v", tt.input, got, tt.expected)
+			if got := resolveTemplatePublished(tt.input, tt.status); got != tt.expected {
+				t.Errorf("resolveTemplatePublished(%v, %q) = %v, want %v", tt.input, tt.status, got, tt.expected)
 			}
 		})
 	}
 }
 
-func TestResolveTemplatePublished(t *testing.T) {
-	t.Parallel()
-
-	t.Run("published status wins", func(t *testing.T) {
-		got := resolveTemplatePublished(nil, "published")
-		if got == nil || !*got {
-			t.Errorf("resolveTemplatePublished(nil, published) = %v, want true", got)
-		}
-	})
-
-	t.Run("draft status wins", func(t *testing.T) {
-		got := resolveTemplatePublished(boolPtr(true), "draft")
-		if got == nil || *got {
-			t.Errorf("resolveTemplatePublished(true, draft) = %v, want false", got)
-		}
-	})
-
-	t.Run("falls back to input when status empty", func(t *testing.T) {
-		got := resolveTemplatePublished(boolPtr(false), "")
-		if got == nil || *got {
-			t.Errorf("resolveTemplatePublished(false, \"\") = %v, want false", got)
-		}
-	})
-}
-
 func TestTemplateStateFromResponsePublished(t *testing.T) {
 	t.Parallel()
 
-	inputs := TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>"}
+	inputs := TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: true}
 	response := templateResponse{
 		Id:        "tmpl_abc",
 		Name:      "Welcome",
@@ -72,7 +49,7 @@ func TestTemplateStateFromResponsePublished(t *testing.T) {
 	}
 
 	state := templateStateFromResponse(inputs, response)
-	if state.Published == nil || !*state.Published {
+	if !state.Published {
 		t.Errorf("Published = %v, want true (from status)", state.Published)
 	}
 }
@@ -83,9 +60,9 @@ func TestTemplateDiffPublishedToggles(t *testing.T) {
 	template := &Template{}
 	resp, err := template.Diff(context.Background(), infer.DiffRequest[TemplateArgs, TemplateState]{
 		State: TemplateState{
-			TemplateArgs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: boolPtr(true)},
+			TemplateArgs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: false},
 		},
-		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: boolPtr(false)},
+		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: true},
 	})
 	if err != nil {
 		t.Fatalf("Diff returned error: %v", err)
@@ -102,23 +79,21 @@ func TestTemplateDiffPublishedToggles(t *testing.T) {
 	}
 }
 
-func TestTemplateDiffPublishedUnsetMatchesPublishedState(t *testing.T) {
+func TestTemplateDiffPublishedNoChange(t *testing.T) {
 	t.Parallel()
 
-	// State resolved to published (from the API), input left unset (defaults to
-	// true): this must NOT produce a perpetual diff.
 	template := &Template{}
 	resp, err := template.Diff(context.Background(), infer.DiffRequest[TemplateArgs, TemplateState]{
 		State: TemplateState{
-			TemplateArgs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: boolPtr(true)},
+			TemplateArgs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: true},
 		},
-		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>"},
+		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: true},
 	})
 	if err != nil {
 		t.Fatalf("Diff returned error: %v", err)
 	}
 	if _, ok := resp.DetailedDiff["published"]; ok {
-		t.Error("unexpected diff entry for published when unset input matches published state")
+		t.Error("unexpected diff entry for published when value is unchanged")
 	}
 }
 
@@ -132,12 +107,12 @@ func TestTemplateCreateDryRunCarriesPublished(t *testing.T) {
 
 	resp, err := template.Create(context.Background(), infer.CreateRequest[TemplateArgs]{
 		DryRun: true,
-		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: boolPtr(true)},
+		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: true},
 	})
 	if err != nil {
 		t.Fatalf("Create dry run returned error: %v", err)
 	}
-	if resp.Output.Published == nil || !*resp.Output.Published {
+	if !resp.Output.Published {
 		t.Errorf("Published = %v, want true", resp.Output.Published)
 	}
 }
@@ -149,7 +124,7 @@ func templateTestGetter(serverURL string) ClientGetter {
 	}
 }
 
-func TestTemplateCreatePublishesByDefault(t *testing.T) {
+func TestTemplateCreatePublishesWhenTrue(t *testing.T) {
 	t.Parallel()
 
 	var publishCalled bool
@@ -157,14 +132,14 @@ func TestTemplateCreatePublishesByDefault(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/templates":
 			w.Header().Set("Content-Type", "application/json")
-			json.NewEncoder(w).Encode(templateIDResponse{Id: "tmpl_default"})
-		case r.Method == http.MethodPost && r.URL.Path == "/templates/tmpl_default/publish":
+			json.NewEncoder(w).Encode(templateIDResponse{Id: "tmpl_pub"})
+		case r.Method == http.MethodPost && r.URL.Path == "/templates/tmpl_pub/publish":
 			publishCalled = true
 			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodGet && r.URL.Path == "/templates/tmpl_default":
+		case r.Method == http.MethodGet && r.URL.Path == "/templates/tmpl_pub":
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(templateResponse{
-				Id:     "tmpl_default",
+				Id:     "tmpl_pub",
 				Name:   "Welcome",
 				Html:   "<h1>Hi</h1>",
 				Status: "published",
@@ -178,20 +153,20 @@ func TestTemplateCreatePublishesByDefault(t *testing.T) {
 
 	template := NewTemplate(templateTestGetter(server.URL))
 	resp, err := template.Create(context.Background(), infer.CreateRequest[TemplateArgs]{
-		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>"},
+		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: true},
 	})
 	if err != nil {
 		t.Fatalf("Create returned error: %v", err)
 	}
 	if !publishCalled {
-		t.Error("publish POST was not issued for a template with published unset")
+		t.Error("publish POST was not issued for published: true")
 	}
-	if resp.Output.Published == nil || !*resp.Output.Published {
+	if !resp.Output.Published {
 		t.Errorf("Published = %v, want true after publish", resp.Output.Published)
 	}
 }
 
-func TestTemplateCreateDoesNotPublishWhenFalse(t *testing.T) {
+func TestTemplateCreateDraftByDefault(t *testing.T) {
 	t.Parallel()
 
 	var publishCalled bool
@@ -220,15 +195,15 @@ func TestTemplateCreateDoesNotPublishWhenFalse(t *testing.T) {
 
 	template := NewTemplate(templateTestGetter(server.URL))
 	resp, err := template.Create(context.Background(), infer.CreateRequest[TemplateArgs]{
-		Inputs: TemplateArgs{Name: "Draft", Html: "<h1>Hi</h1>", Published: boolPtr(false)},
+		Inputs: TemplateArgs{Name: "Draft", Html: "<h1>Hi</h1>"},
 	})
 	if err != nil {
 		t.Fatalf("Create returned error: %v", err)
 	}
 	if publishCalled {
-		t.Error("publish POST was issued for published: false")
+		t.Error("publish POST was issued when published was unset (default false)")
 	}
-	if resp.Output.Published == nil || *resp.Output.Published {
+	if resp.Output.Published {
 		t.Errorf("Published = %v, want false (draft)", resp.Output.Published)
 	}
 }
@@ -262,7 +237,7 @@ func TestTemplateUpdateRepublishes(t *testing.T) {
 	template := NewTemplate(templateTestGetter(server.URL))
 	resp, err := template.Update(context.Background(), infer.UpdateRequest[TemplateArgs, TemplateState]{
 		ID:     "tmpl_upd",
-		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Updated</h1>", Published: boolPtr(true)},
+		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Updated</h1>", Published: true},
 		State:  TemplateState{TemplateArgs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>"}, Id: "tmpl_upd"},
 	})
 	if err != nil {
@@ -271,7 +246,7 @@ func TestTemplateUpdateRepublishes(t *testing.T) {
 	if !publishCalled {
 		t.Error("publish POST was not issued after update")
 	}
-	if resp.Output.Published == nil || !*resp.Output.Published {
+	if !resp.Output.Published {
 		t.Errorf("Published = %v, want true after re-publish", resp.Output.Published)
 	}
 }
@@ -308,12 +283,12 @@ func TestTemplateCreateToleratesAlreadyPublished(t *testing.T) {
 
 	template := NewTemplate(templateTestGetter(server.URL))
 	resp, err := template.Create(context.Background(), infer.CreateRequest[TemplateArgs]{
-		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>"},
+		Inputs: TemplateArgs{Name: "Welcome", Html: "<h1>Hi</h1>", Published: true},
 	})
 	if err != nil {
 		t.Fatalf("Create returned error for already-published template: %v", err)
 	}
-	if resp.Output.Published == nil || !*resp.Output.Published {
+	if !resp.Output.Published {
 		t.Errorf("Published = %v, want true", resp.Output.Published)
 	}
 }

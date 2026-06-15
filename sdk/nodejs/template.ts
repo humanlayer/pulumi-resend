@@ -57,7 +57,7 @@ export class Template extends pulumi.CustomResource {
      */
     declare public readonly name: pulumi.Output<string>;
     /**
-     * Whether to publish the template after create/update. Defaults to true. A template must be published before an automation can reference it.
+     * Whether to publish the template after create/update. Defaults to false. Set true to publish — a template must be published before an automation can reference it.
      */
     declare public readonly published: pulumi.Output<boolean | undefined>;
     /**
@@ -148,7 +148,7 @@ export interface TemplateArgs {
      */
     name: pulumi.Input<string>;
     /**
-     * Whether to publish the template after create/update. Defaults to true. A template must be published before an automation can reference it.
+     * Whether to publish the template after create/update. Defaults to false. Set true to publish — a template must be published before an automation can reference it.
      */
     published?: pulumi.Input<boolean>;
     /**

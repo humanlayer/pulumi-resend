@@ -717,7 +717,7 @@
         },
         "published": {
           "type": "boolean",
-          "description": "Whether to publish the template after create/update. Defaults to true. A template must be published before an automation can reference it."
+          "description": "Whether to publish the template after create/update. Defaults to false. Set true to publish — a template must be published before an automation can reference it."
         },
         "replyTo": {
           "type": "array",
@@ -771,7 +771,7 @@
         },
         "published": {
           "type": "boolean",
-          "description": "Whether to publish the template after create/update. Defaults to true. A template must be published before an automation can reference it."
+          "description": "Whether to publish the template after create/update. Defaults to false. Set true to publish — a template must be published before an automation can reference it."
         },
         "replyTo": {
           "type": "array",
