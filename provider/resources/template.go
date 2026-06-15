@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"strings"
 
 	"github.com/kylemistele/pulumi-resend/provider/client"
 	p "github.com/pulumi/pulumi-go-provider"
@@ -32,6 +33,7 @@ type TemplateArgs struct {
 	ReplyTo   []string           `pulumi:"replyTo,optional"`
 	Text      *string            `pulumi:"text,optional"`
 	Variables []TemplateVariable `pulumi:"variables,optional"`
+	Published *bool              `pulumi:"published,optional"`
 }
 
 type TemplateState struct {
@@ -66,6 +68,7 @@ type templateResponse struct {
 	ReplyTo   []string           `json:"reply_to"`
 	Text      *string            `json:"text"`
 	Variables []TemplateVariable `json:"variables"`
+	Status    string             `json:"status"`
 	CreatedAt string             `json:"created_at"`
 	UpdatedAt string             `json:"updated_at"`
 }
@@ -95,6 +98,7 @@ func (args *TemplateArgs) Annotate(annotator infer.Annotator) {
 	annotator.Describe(&args.ReplyTo, "Optional default reply-to addresses for emails sent with the template.")
 	annotator.Describe(&args.Text, "Optional plain text body for the template.")
 	annotator.Describe(&args.Variables, "Optional template variable definitions.")
+	annotator.Describe(&args.Published, "Whether to publish the template after create/update. Defaults to true. A template must be published before an automation can reference it.")
 }
 
 func (state *TemplateState) Annotate(annotator infer.Annotator) {
@@ -120,6 +124,12 @@ func (t *Template) Create(ctx context.Context, req infer.CreateRequest[TemplateA
 	}
 	if created.Id == "" {
 		return infer.CreateResponse[TemplateState]{}, errors.New("create template: response did not include id")
+	}
+
+	if shouldPublishTemplate(req.Inputs.Published) {
+		if err := t.publish(ctx, resendClient, created.Id); err != nil {
+			return infer.CreateResponse[TemplateState]{}, fmt.Errorf("publish template %q: %w", req.Inputs.Name, err)
+		}
 	}
 
 	state := TemplateState{TemplateArgs: req.Inputs, Id: created.Id}
@@ -178,6 +188,13 @@ func (t *Template) Update(ctx context.Context, req infer.UpdateRequest[TemplateA
 		return infer.UpdateResponse[TemplateState]{}, fmt.Errorf("update template %q: %w", req.ID, err)
 	}
 
+	// A PATCH re-drafts a published template, so re-publish unless explicitly disabled.
+	if shouldPublishTemplate(req.Inputs.Published) {
+		if err := t.publish(ctx, resendClient, req.ID); err != nil {
+			return infer.UpdateResponse[TemplateState]{}, fmt.Errorf("publish template %q: %w", req.ID, err)
+		}
+	}
+
 	live, err := t.get(ctx, resendClient, req.ID)
 	if err != nil {
 		return infer.UpdateResponse[TemplateState]{}, fmt.Errorf("read updated template %q: %w", req.ID, err)
@@ -220,6 +237,7 @@ func (*Template) Diff(ctx context.Context, req infer.DiffRequest[TemplateArgs, T
 	addStringSlicePropertyDiff(detailedDiff, "replyTo", req.State.ReplyTo, req.Inputs.ReplyTo, false)
 	addTemplateOptionalStringPropertyDiff(detailedDiff, "text", req.State.Text, req.Inputs.Text)
 	addTemplateVariablesPropertyDiff(detailedDiff, "variables", req.State.Variables, req.Inputs.Variables)
+	addTemplatePublishedPropertyDiff(detailedDiff, "published", req.State.Published, req.Inputs.Published)
 
 	return infer.DiffResponse{
 		HasChanges:   len(detailedDiff) > 0,
@@ -241,6 +259,35 @@ func (t *Template) get(ctx context.Context, resendClient *client.Client, id stri
 		return templateResponse{}, err
 	}
 	return response, nil
+}
+
+// publish issues POST /templates/{id}/publish. Re-publishing an already-published
+// template is treated as success so create/update remain idempotent.
+func (t *Template) publish(ctx context.Context, resendClient *client.Client, id string) error {
+	path := "/templates/" + url.PathEscape(id) + "/publish"
+	if err := resendClient.Do(ctx, http.MethodPost, path, nil, nil); err != nil {
+		if isTemplateAlreadyPublished(err) {
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// shouldPublishTemplate reports whether the template should be published. A nil
+// input defaults to true (default-publish); only an explicit false leaves it a draft.
+func shouldPublishTemplate(published *bool) bool {
+	return published == nil || *published
+}
+
+// isTemplateAlreadyPublished reports whether an error from the publish endpoint is
+// the benign "template is already published" case, which is safe to ignore.
+func isTemplateAlreadyPublished(err error) bool {
+	var apiErr *client.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return strings.Contains(strings.ToLower(apiErr.Message), "already published")
 }
 
 func templateRequestFromArgs(inputs TemplateArgs) templateRequest {
@@ -288,7 +335,19 @@ func templateStateFromResponse(inputs TemplateArgs, response templateResponse) T
 	if response.Variables != nil {
 		state.Variables = response.Variables
 	}
+	state.Published = resolveTemplatePublished(inputs.Published, response.Status)
 	return state
+}
+
+// resolveTemplatePublished prefers the live API status (so refresh/diff stay
+// accurate when a template is published or drafted out of band) and falls back to
+// the configured input when the response carries no status.
+func resolveTemplatePublished(input *bool, status string) *bool {
+	if status != "" {
+		published := status == "published"
+		return &published
+	}
+	return input
 }
 
 func templateOptionalString(input, response *string) *string {
@@ -332,6 +391,9 @@ func normalizeTemplateInputs(inputs TemplateArgs, state TemplateState, response 
 	if len(inputs.Variables) == 0 {
 		inputs.Variables = state.Variables
 	}
+	if inputs.Published == nil {
+		inputs.Published = state.Published
+	}
 	return inputs
 }
 
@@ -361,5 +423,18 @@ func addTemplateOptionalStringPropertyDiff(diff map[string]p.PropertyDiff, name 
 		return false
 	}
 	diff[name] = p.PropertyDiff{Kind: diffKind(oldSet, newSet, false), InputDiff: true}
+	return true
+}
+
+// addTemplatePublishedPropertyDiff reports an in-place update when the published
+// flag toggles. A nil value defaults to true on both sides so an unset input does
+// not diff against state that the API resolved to "published".
+func addTemplatePublishedPropertyDiff(diff map[string]p.PropertyDiff, name string, oldValue, newValue *bool) bool {
+	oldPublished := shouldPublishTemplate(oldValue)
+	newPublished := shouldPublishTemplate(newValue)
+	if oldPublished == newPublished {
+		return false
+	}
+	diff[name] = p.PropertyDiff{Kind: p.Update, InputDiff: true}
 	return true
 }
