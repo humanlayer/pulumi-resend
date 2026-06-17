@@ -1,7 +1,7 @@
 {
   "name": "resend",
   "displayName": "Resend",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "pluginDownloadURL": "github://api.github.com/humanlayer/pulumi-resend",
   "namespace": "resend",
   "language": {
@@ -715,6 +715,10 @@
           "type": "string",
           "description": "The template name."
         },
+        "published": {
+          "type": "boolean",
+          "description": "Whether to publish the template after create/update. Defaults to false. Set true to publish — a template must be published before an automation can reference it."
+        },
         "replyTo": {
           "type": "array",
           "items": {
@@ -764,6 +768,10 @@
         "name": {
           "type": "string",
           "description": "The template name."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether to publish the template after create/update. Defaults to false. Set true to publish — a template must be published before an automation can reference it."
         },
         "replyTo": {
           "type": "array",

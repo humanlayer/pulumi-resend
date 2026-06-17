@@ -58,6 +58,14 @@ func NewClient(apiKey string) *Client {
 	}
 }
 
+// NewClientWithBaseURL returns a client pointed at a custom base URL. It is used to
+// target a local test server (e.g. httptest) in unit tests.
+func NewClientWithBaseURL(apiKey, baseURL string) *Client {
+	c := NewClient(apiKey)
+	c.baseURL = baseURL
+	return c
+}
+
 func (c *Client) Do(ctx context.Context, method, path string, body, result any) error {
 	requestBody, err := encodeBody(body)
 	if err != nil {
